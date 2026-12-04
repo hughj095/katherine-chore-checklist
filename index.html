@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Katherine's Chore Checklist</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #fdf8f1;
+    color: #2d2a26;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { text-align: center; margin-bottom: 20px; }
+  header h1 { font-size: 28px; margin: 8px 0 4px; }
+  header p { margin: 0; color: #6b6259; }
+  .week-card {
+    background: #fff;
+    border: 1px solid #ead9c2;
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  }
+  .week-card h2 { font-size: 16px; margin: 0 0 6px; }
+  .week-total { font-size: 22px; font-weight: 700; }
+  .week-total span { color: #8a7d6d; font-size: 15px; font-weight: 400; }
+  .bar {
+    height: 12px; background: #f0e6d8; border-radius: 999px;
+    overflow: hidden; margin-top: 10px;
+  }
+  .bar > div {
+    height: 100%; width: 0%; background: #4caf7d;
+    border-radius: 999px; transition: width 0.25s ease;
+  }
+  .day {
+    background: #fff;
+    border: 1px solid #ead9c2;
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  }
+  .day.done { border-color: #4caf7d; background: #f4faf6; }
+  .day-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .day-head h3 { font-size: 18px; margin: 0; flex: 1; }
+  .day-head .date { color: #8a7d6d; font-size: 13px; }
+  .ring { width: 52px; height: 52px; flex: none; }
+  .ring .track { stroke: #f0e6d8; }
+  .ring .fill { stroke: #4caf7d; stroke-linecap: round; transition: stroke-dashoffset 0.25s ease; }
+  .ring text { font-size: 13px; font-weight: 700; fill: #2d2a26; }
+  .count { font-size: 13px; color: #8a7d6d; white-space: nowrap; }
+  .chore {
+    display: flex; align-items: center; gap: 14px;
+    min-height: 56px; padding: 8px 4px;
+    border-top: 1px solid #f3ece1;
+    cursor: pointer; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .chore .box {
+    width: 38px; height: 38px; flex: none;
+    border: 2px solid #c9bda9; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff; transition: all 0.15s ease;
+  }
+  .chore .box svg { display: none; width: 24px; height: 24px; }
+  .chore.checked .box { background: #4caf7d; border-color: #4caf7d; }
+  .chore.checked .box svg { display: block; }
+  .chore .label { font-size: 17px; }
+  .chore.checked .label { color: #8a7d6d; text-decoration: line-through; }
+  .chore .icon { font-size: 22px; flex: none; }
+  .note {
+    text-align: center; color: #6b6259; font-style: italic;
+    margin: 24px 0 8px;
+  }
+  .reset {
+    display: block; margin: 20px auto 0;
+    background: none; border: 1px solid #c9bda9; color: #8a7d6d;
+    border-radius: 999px; padding: 10px 18px; font-size: 14px;
+    cursor: pointer;
+  }
+  .reset.confirm { border-color: #d9534f; color: #d9534f; }
+  .error { background: #fdecea; border: 1px solid #f5c6cb; color: #721c24; border-radius: 12px; padding: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Katherine's Chore Checklist</h1>
+    <p>Saturday, Dec 5 &ndash; Friday, Dec 11, 2026</p>
+  </header>
+
+  <div class="week-card" role="status">
+    <h2>Your week so far</h2>
+    <div class="week-total"><span id="week-count">0</span> <span>of 28 done</span></div>
+    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="28" aria-valuenow="0" id="week-bar"><div id="week-fill"></div></div>
+  </div>
+
+  <div id="days"></div>
+
+  <p class="note">You&rsquo;ve got this, Katherine &mdash; a little bit every day. Love, Dad</p>
+  <button class="reset" id="reset-btn" type="button">Start the week over</button>
+</div>
+
+<script>
+(function () {
+  var STORAGE_KEY = "katherine-chore-checklist-2026-12-05";
+  var ICONS = {
+    "Food and water for the dog": "\u{1F436}",
+    "Clean up after the dog": "\u{1F9F9}",
+    "Walk the dog": "\u{1F415}",
+    "Clean your room": "\u{1F6CF}"
+  };
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  var state = {};
+  try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {}; } catch (e) { state = {}; }
+
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function keyFor(date, chore) { return date + "|" + chore; }
+
+  function parseCSV(text) {
+    var lines = text.replace(/\r/g, "").split("\n").filter(function (l) { return l.trim().length > 0; });
+    lines.shift(); // header: date,day,chore
+    var days = [];
+    var byDate = {};
+    lines.forEach(function (line) {
+      var parts = line.split(",");
+      var date = parts[0], day = parts[1];
+      var chore = parts.slice(2).join(",").trim();
+      if (!byDate[date]) { byDate[date] = { date: date, day: day, chores: [] }; days.push(byDate[date]); }
+      byDate[date].chores.push(chore);
+    });
+    return days;
+  }
+
+  function ringSVG(done, total) {
+    var r = 22, c = 2 * Math.PI * r;
+    var frac = total ? done / total : 0;
+    var offset = c * (1 - frac);
+    return '<svg class="ring" viewBox="0 0 52 52" aria-hidden="true">'
+      + '<circle class="track" cx="26" cy="26" r="' + r + '" fill="none" stroke-width="5"/>'
+      + '<circle class="fill" cx="26" cy="26" r="' + r + '" fill="none" stroke-width="5" stroke-dasharray="' + c.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '" transform="rotate(-90 26 26)"/>'
+      + '<text x="26" y="31" text-anchor="middle">' + done + '/' + total + '</text></svg>';
+  }
+
+  function render(days) {
+    var container = document.getElementById("days");
+    container.innerHTML = "";
+    var weekDone = 0, weekTotal = 0;
+
+    days.forEach(function (d) {
+      var done = d.chores.filter(function (c) { return !!state[keyFor(d.date, c)]; }).length;
+      weekDone += done; weekTotal += d.chores.length;
+
+      var card = document.createElement("section");
+      card.className = "day" + (done === d.chores.length && d.chores.length ? " done" : "");
+      card.id = "day-" + d.date;
+
+      var head = document.createElement("div");
+      head.className = "day-head";
+      head.innerHTML = '<div><h3>' + d.day + '</h3><div class="date">' + d.date + '</div></div>'
+        + '<span style="flex:1"></span>'
+        + '<span class="count">' + done + ' of ' + d.chores.length + ' done</span>';
+      head.insertAdjacentHTML("afterbegin", "");
+      var ringWrap = document.createElement("span");
+      ringWrap.innerHTML = ringSVG(done, d.chores.length);
+      head.appendChild(ringWrap.firstChild);
+      card.appendChild(head);
+
+      d.chores.forEach(function (chore) {
+        var row = document.createElement("div");
+        row.className = "chore" + (state[keyFor(d.date, chore)] ? " checked" : "");
+        row.setAttribute("role", "checkbox");
+        row.setAttribute("aria-checked", state[keyFor(d.date, chore)] ? "true" : "false");
+        row.setAttribute("tabindex", "0");
+        row.innerHTML = '<span class="box">' + CHECK_SVG + '</span>'
+          + '<span class="icon" aria-hidden="true">' + (ICONS[chore] || "\u2713") + '</span>'
+          + '<span class="label"></span>';
+        row.querySelector(".label").textContent = chore;
+        function toggle() {
+          var k = keyFor(d.date, chore);
+          state[k] = !state[k];
+          if (!state[k]) delete state[k];
+          save();
+          render(days);
+        }
+        row.addEventListener("click", toggle);
+        row.addEventListener("keydown", function (e) {
+          if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); }
+        });
+        card.appendChild(row);
+      });
+
+      container.appendChild(card);
+    });
+
+    document.getElementById("week-count").textContent = weekDone;
+    document.getElementById("week-fill").style.width = (weekTotal ? (weekDone / weekTotal * 100) : 0) + "%";
+    var bar = document.getElementById("week-bar");
+    bar.setAttribute("aria-valuenow", String(weekDone));
+  }
+
+  var resetBtn = document.getElementById("reset-btn");
+  var armed = false, armTimer = null;
+  resetBtn.addEventListener("click", function () {
+    if (!armed) {
+      armed = true;
+      resetBtn.textContent = "Tap again to clear all check-offs";
+      resetBtn.classList.add("confirm");
+      armTimer = setTimeout(function () {
+        armed = false;
+        resetBtn.textContent = "Start the week over";
+        resetBtn.classList.remove("confirm");
+      }, 4000);
+      return;
+    }
+    clearTimeout(armTimer);
+    armed = false;
+    state = {};
+    save();
+    resetBtn.textContent = "Start the week over";
+    resetBtn.classList.remove("confirm");
+    load();
+  });
+
+  function load() {
+    fetch("chores.csv")
+      .then(function (r) { if (!r.ok) throw new Error("Could not load chores.csv"); return r.text(); })
+      .then(function (text) { render(parseCSV(text)); })
+      .catch(function (err) {
+        document.getElementById("days").innerHTML = '<div class="error">Could not load the chore list. Please check your connection and refresh the page.</div>';
+      });
+  }
+  load();
+})();
+</script>
+</body>
+</html>
