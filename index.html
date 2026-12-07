@@ -99,6 +99,7 @@
     <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="28" aria-valuenow="0" id="week-bar"><div id="week-fill"></div></div>
   </div>
 
+  <div class="error" id="storage-error" role="alert" hidden>Changes could not be saved or loaded on this device. Please check your browser's storage settings.</div>
   <div id="days"></div>
 
   <p class="note">You&rsquo;ve got this, Katherine &mdash; a little bit every day. Love, Dad</p>
@@ -108,6 +109,7 @@
 <script>
 (function () {
   var STORAGE_KEY = "katherine-chore-checklist-2026-12-05";
+  var CHORE_PREFIX = STORAGE_KEY + "|chore|";
   var ICONS = {
     "Food and water for the dog": "\u{1F436}",
     "Clean up after the dog": "\u{1F9F9}",
@@ -117,13 +119,33 @@
   var CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
 
   var state = {};
-  try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {}; } catch (e) { state = {}; }
+  var loadedDays = null;
+  var storageFailed = false;
 
-  function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  function storageError() {
+    storageFailed = true;
+    document.getElementById("storage-error").hidden = false;
+  }
+
+  function readState() {
+    if (storageFailed) return;
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+      for (var i = 0; i < localStorage.length; i++) {
+        var storageKey = localStorage.key(i);
+        if (storageKey.indexOf(CHORE_PREFIX) === 0) {
+          var choreKey = storageKey.slice(CHORE_PREFIX.length);
+          if (localStorage.getItem(storageKey) === "true") saved[choreKey] = true;
+          else delete saved[choreKey];
+        }
+      }
+      state = saved;
+    } catch (e) { storageError(); }
   }
 
   function keyFor(date, chore) { return date + "|" + chore; }
+
+  readState();
 
   function parseCSV(text) {
     var lines = text.replace(/\r/g, "").split("\n").filter(function (l) { return l.trim().length > 0; });
@@ -153,43 +175,40 @@
   function render(days) {
     var container = document.getElementById("days");
     container.innerHTML = "";
-    var weekDone = 0, weekTotal = 0;
 
     days.forEach(function (d) {
-      var done = d.chores.filter(function (c) { return !!state[keyFor(d.date, c)]; }).length;
-      weekDone += done; weekTotal += d.chores.length;
-
       var card = document.createElement("section");
-      card.className = "day" + (done === d.chores.length && d.chores.length ? " done" : "");
+      card.className = "day";
       card.id = "day-" + d.date;
 
       var head = document.createElement("div");
       head.className = "day-head";
       head.innerHTML = '<div><h3>' + d.day + '</h3><div class="date">' + d.date + '</div></div>'
         + '<span style="flex:1"></span>'
-        + '<span class="count">' + done + ' of ' + d.chores.length + ' done</span>';
-      head.insertAdjacentHTML("afterbegin", "");
+        + '<span class="count"></span>';
       var ringWrap = document.createElement("span");
-      ringWrap.innerHTML = ringSVG(done, d.chores.length);
+      ringWrap.innerHTML = ringSVG(0, d.chores.length);
       head.appendChild(ringWrap.firstChild);
       card.appendChild(head);
 
       d.chores.forEach(function (chore) {
         var row = document.createElement("div");
-        row.className = "chore" + (state[keyFor(d.date, chore)] ? " checked" : "");
+        row.className = "chore";
         row.setAttribute("role", "checkbox");
-        row.setAttribute("aria-checked", state[keyFor(d.date, chore)] ? "true" : "false");
         row.setAttribute("tabindex", "0");
         row.innerHTML = '<span class="box">' + CHECK_SVG + '</span>'
           + '<span class="icon" aria-hidden="true">' + (ICONS[chore] || "\u2713") + '</span>'
           + '<span class="label"></span>';
         row.querySelector(".label").textContent = chore;
         function toggle() {
+          readState();
           var k = keyFor(d.date, chore);
           state[k] = !state[k];
-          if (!state[k]) delete state[k];
-          save();
-          render(days);
+          if (!storageFailed) {
+            try { localStorage.setItem(CHORE_PREFIX + k, String(state[k])); }
+            catch (e) { storageError(); }
+          }
+          update(days);
         }
         row.addEventListener("click", toggle);
         row.addEventListener("keydown", function (e) {
@@ -201,6 +220,27 @@
       container.appendChild(card);
     });
 
+    update(days);
+  }
+
+  function update(days) {
+    var weekDone = 0, weekTotal = 0;
+    days.forEach(function (d) {
+      var card = document.getElementById("day-" + d.date);
+      var rows = card.querySelectorAll(".chore");
+      var done = 0;
+      d.chores.forEach(function (chore, i) {
+        var checked = !!state[keyFor(d.date, chore)];
+        if (checked) done++;
+        rows[i].classList.toggle("checked", checked);
+        rows[i].setAttribute("aria-checked", String(checked));
+      });
+      card.classList.toggle("done", done === d.chores.length && d.chores.length > 0);
+      card.querySelector(".count").textContent = done + " of " + d.chores.length + " done";
+      card.querySelector(".ring").outerHTML = ringSVG(done, d.chores.length);
+      weekDone += done;
+      weekTotal += d.chores.length;
+    });
     document.getElementById("week-count").textContent = weekDone;
     document.getElementById("week-fill").style.width = (weekTotal ? (weekDone / weekTotal * 100) : 0) + "%";
     var bar = document.getElementById("week-bar");
@@ -224,16 +264,36 @@
     clearTimeout(armTimer);
     armed = false;
     state = {};
-    save();
+    if (!storageFailed) {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        for (var i = localStorage.length - 1; i >= 0; i--) {
+          var storageKey = localStorage.key(i);
+          if (storageKey.indexOf(CHORE_PREFIX) === 0) localStorage.removeItem(storageKey);
+        }
+      } catch (e) { storageError(); }
+    }
     resetBtn.textContent = "Start the week over";
     resetBtn.classList.remove("confirm");
-    load();
+    if (loadedDays) update(loadedDays);
+  });
+
+  window.addEventListener("storage", function (event) {
+    if (event.storageArea === localStorage &&
+        (event.key === null || event.key === STORAGE_KEY || event.key.indexOf(CHORE_PREFIX) === 0)) {
+      readState();
+      if (loadedDays) update(loadedDays);
+    }
   });
 
   function load() {
     fetch("chores.csv")
       .then(function (r) { if (!r.ok) throw new Error("Could not load chores.csv"); return r.text(); })
-      .then(function (text) { render(parseCSV(text)); })
+      .then(function (text) {
+        loadedDays = parseCSV(text);
+        readState();
+        render(loadedDays);
+      })
       .catch(function (err) {
         document.getElementById("days").innerHTML = '<div class="error">Could not load the chore list. Please check your connection and refresh the page.</div>';
       });
